@@ -179,7 +179,25 @@ function occupiedSlots(){return state.companies.filter(c=>!c.liquidated).length}
 function slotLimit(){return slotStage().slots}
 function expansionMultiplier(){let n=occupiedSlots(),bankActive=has('bank');if(bankActive)return 1.25+Math.max(0,n-2)*.12;return 1+Math.max(0,n-2)*.65}
 function startCost(t){return Math.ceil(t.cost*expansionMultiplier()/1000)*1000}
-function canStart(t){if(!t)return'行业不存在';if(occupiedSlots()>=slotLimit())return `公司名额已满（${slotLimit()}家）。请提升集团发展阶段解锁更多名额，或清算退出旧公司。`;let cost=startCost(t);if(state.cash<cost)return `资金不足：当前创办成本为${fmt(cost)}（含集团扩张成本）`;return legacyCanStart(t)}
+function canStart(t){
+ if(!t)return'行业不存在';
+ // 名额按未清算企业统一计算；破产但未清算的企业仍占用名额。
+ const occupied=occupiedSlots(),limit=slotLimit();
+ if(occupied>=limit)return `公司名额已满（${limit}家）。请提升集团发展阶段解锁更多名额，或清算退出旧公司。`;
+ // 行业准入资金门槛。
+ const unlock=Number(t.unlock)||0;
+ if(state.cash<unlock)return `集团资金规模未达到该行业准入要求：至少需要${fmt(unlock)}可用现金。`;
+ // 银行必须先建立在其他大型行业企业集团之上。
+ if(t.id==='bank'){
+  const largeTypes=new Set(['logistics','media','property','hotel','energy','auto']);
+  const largeCount=state.companies.filter(c=>!c.bankrupt&&!c.liquidated&&c.type!=='bank'&&largeTypes.has(c.type)).length;
+  if(largeCount<3)return `银行暂未解锁：请先拥有至少3家正常经营的大型非银行企业（物流、软件传媒、房地产、酒店、新能源或汽车制造）。当前${largeCount}/3家。`;
+  if(state.reputation<60)return `银行暂未解锁：集团商业声望至少需要60，当前${state.reputation}。`;
+ }
+ const cost=startCost(t);
+ if(state.cash<cost)return `资金不足：当前创办成本为${fmt(cost)}（含集团扩张成本）`;
+ return '';
+}
 function startCompany(id){let t=industries.find(x=>x.id===id),err=canStart(t);if(err){toast(err);return}let cost=startCost(t);state.cash-=cost;let c={id:state.nextId++,type:id,name:t.name,age:0,stage:'筹备',invested:cost,profit:0,value:cost*.8,level:1,employees:Math.max(1,Math.floor(t.cost/100000)),quality:50,progress:0,project:null,failed:false,bankrupt:false,inventory:50,price:1,marketing:1,upgrade:0,asset:1,loan:0,debt:0,health:100,history:[],last:0,deposits:0,loans:0,capital:id==='bank'?t.cost:0,badLoans:0,feeIncome:50000,upgradeQueue:null,automation:null,statements:[],completedProjects:[],products:[],liquidated:false};state.companies.push(c);state.reputation+=2;addLog(`创办了${t.name}，实际投入${fmt(cost)}（行业基础成本${fmt(t.cost)}）。`);saveGame();tab('companies');toast('企业创办成功')}
 function v2UpgradeCost(c){return Math.ceil((industries.find(t=>t.id===c.type).cost*.18)*(1+Math.max(0,c.level-1)*.7))}
 function v2UpgradeMonths(c){return Math.max(1,Math.ceil(1+c.level*.75))}
